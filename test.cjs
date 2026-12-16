@@ -36,6 +36,23 @@ const { chromium } = require("playwright");
   assert.deepEqual([v.count, v.me.amount, v.me.rank, v.winners, v.answer], [1, 1000, null, null, null]);
   assert.deepEqual(v.entries, [{ name: "가", amount: 1000, rank: null }]); // token은 안 나간다
   await assert.rejects(submit(" 가 ", 5), /dup_name/);
+  // 예약: 발표 시각 전에는 정답·순위가 새지 않고 접수도 계속된다
+  const hour = 3600e3, time = (ms) => new Date(Date.now() + ms).toISOString();
+  await assert.rejects(call("guess_schedule", { p_pw: "x", p_answer: 1, p_at: time(0) }), /bad_password/);
+  await assert.rejects(call("guess_schedule", { p_pw: "pw1", p_answer: null, p_at: time(0) }), /bad_amount/);
+  await assert.rejects(call("guess_schedule", { p_pw: "pw1", p_answer: 1, p_at: null }), /bad_time/);
+  await assert.rejects(db.query("select public.guess_revealed()"), /permission denied/);
+  v = await call("guess_schedule", { p_pw: "pw1", p_answer: 777, p_at: time(hour) });
+  assert.deepEqual([v.answer, v.revealed, v.entries[0].rank], [777, false, null]);
+  v = await call("guess_view", { p_token: t });
+  assert.ok(!JSON.stringify(v).includes("777")); assert.deepEqual([v.answer, v.winners, v.me.diff, v.me.rank], [null, null, null, null]);
+  // 시간이 흘러 발표 시각을 지나면 아무것도 누르지 않아도 발표된다
+  await call("guess_schedule", { p_pw: "pw1", p_answer: 777, p_at: time(1500) });
+  assert.equal((await call("guess_view", {})).answer, null);
+  await new Promise((r) => setTimeout(r, 1800));
+  assert.equal((await call("guess_view", {})).answer, 777);
+  await assert.rejects(submit("늦음", 1), /closed/);
+  await call("guess_answer", { p_pw: "pw1", p_answer: null });
   // 위아래 같은 차이 = 공동 당첨, 마감 뒤 제출 차단
   await submit("나", 1200); await submit("다", 5000);
   v = await call("guess_answer", { p_pw: "pw1", p_answer: 1100 });
@@ -43,6 +60,8 @@ const { chromium } = require("playwright");
   await assert.rejects(submit("라", 1100), /closed/);
   v = await call("guess_delete", { p_pw: "pw1", p_name: null });
   assert.deepEqual([v.entries, v.answer], [[], null]);
+
+  await call("guess_schedule", { p_pw: "pw1", p_answer: 1, p_at: time(hour) }); await call("guess_answer", { p_pw: "pw1", p_answer: null });
 
   // 브라우저
   const browser = await chromium.launch();
@@ -88,8 +107,13 @@ const { chromium } = require("playwright");
   await ad.waitForFunction(() => document.getElementById("msg").textContent.includes("비밀번호"));
   await ad.fill("#pw", "pw1"); await ad.press("#pw", "Enter"); await ad.waitForSelector("#panel:visible");
   assert.equal(await ad.locator("#rows tr").count(), 8);
-  await ad.fill("#answer", "12000000"); await ad.press("#answer", "Enter");
-  await ad.waitForSelector("#adminWin:visible"); await shot(ad, "4-admin");
+  const local = (ms) => new Date(Date.now() + 9 * hour + ms).toISOString().slice(0, 16);
+  await ad.fill("#answer", "12000000"); await ad.fill("#at", local(48 * hour)); await ad.click("#answerForm .main");
+  await ad.waitForFunction(() => document.getElementById("adminWin").textContent.includes("예약됨")); await shot(ad, "7-scheduled");
+  await a.reload(); await a.waitForSelector("#done:visible"); // 예약만으로는 공개되지 않는다
+  assert.match(await a.textContent("#when"), /월 .*에$/); await shot(a, "3-done");
+  await ad.fill("#at", local(-hour)); await ad.click("#answerForm .main");
+  await ad.waitForSelector("#adminWin .winner"); await shot(ad, "4-admin");
   for (const p of [a, ad, bd, big]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "가로 넘침");
   assert.equal(await ad.textContent("#adminWin .winner"), "김하나");
   await a.waitForSelector("#result:visible", { timeout: 15000 }); // 새로고침 없이 결과로 바뀜
