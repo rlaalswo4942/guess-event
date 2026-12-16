@@ -27,12 +27,14 @@ language sql stable set search_path = '' as $$
   from public.guess_entries e cross join public.guess_state s
 $$;
 
--- 참가자 화면: 내 기록, 정답 발표 후에는 당첨자. 발표 전에는 남의 금액이 나가지 않는다.
+-- 공개 화면: 모두의 이름·금액(쪽지), 내 기록, 정답 발표 후에는 당첨자. token은 내보내지 않는다.
 create or replace function public.guess_view(p_token uuid default null)
 returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
     'answer', s.answer,
     'count', (select count(*) from public.guess_entries),
+    'entries', coalesce((select jsonb_agg(jsonb_build_object('name', r.name, 'amount', r.amount, 'rank', r.rank) order by r.rank, r.at)
+                         from public.guess_ranked() r), '[]'::jsonb),
     'me', (select jsonb_build_object('name', r.name, 'amount', r.amount, 'diff', r.diff, 'rank', r.rank)
            from public.guess_ranked() r where r.token = p_token),
     'winners', (select jsonb_agg(jsonb_build_object('name', r.name, 'amount', r.amount, 'diff', r.diff) order by r.at)

@@ -34,6 +34,7 @@ const { chromium } = require("playwright");
   await submit("가", 900, t);
   let v = await submit("가", 1000, t);
   assert.deepEqual([v.count, v.me.amount, v.me.rank, v.winners, v.answer], [1, 1000, null, null, null]);
+  assert.deepEqual(v.entries, [{ name: "가", amount: 1000, rank: null }]); // token은 안 나간다
   await assert.rejects(submit(" 가 ", 5), /dup_name/);
   // 위아래 같은 차이 = 공동 당첨, 마감 뒤 제출 차단
   await submit("나", 1200); await submit("다", 5000);
@@ -65,7 +66,7 @@ const { chromium } = require("playwright");
     await p.fill("#name", name); await p.press("#name", "Enter");
     await p.locator("#amount").pressSequentially(amount); await p.press("#amount", "Enter");
   };
-  const a = await open(); await a.waitForSelector("#nameForm:visible"); await shot(a, "1-name");
+  const a = await open(); await a.waitForSelector("#nameForm:visible"); assert.ok(await a.isHidden("#board")); await shot(a, "1-name");
   await a.fill("#name", "김하나"); await a.press("#name", "Enter");
   await a.locator("#amount").pressSequentially("12345678");
   assert.equal(await a.inputValue("#amount"), "12,345,678");
@@ -77,16 +78,22 @@ const { chromium } = require("playwright");
   await b.click("#back");
   await b.fill("#name", "<b>이둘</b>"); await b.press("#name", "Enter");
   await b.fill("#amount", "10000000"); await b.press("#amount", "Enter"); await b.waitForSelector("#done:visible");
+  for (const [n, m] of [["박서준", 9900000], ["이하늘", 15000000], ["최유나", 8880000], ["정민", 1000000000000], ["가나다라마바사아자차카타파하가나다라마바", 11000000], ["오세아", 12100]]) await submit(n, m);
+  const bd = await open("#board"); await bd.waitForSelector(".note");
+  assert.equal(await bd.locator(".note").count(), 8);
+  assert.equal(await bd.locator(".note b").nth(1).textContent(), "<b>이둘</b>"); // 이름은 글자로만
+  await a.reload(); await a.waitForSelector(".note"); await shot(a, "3-done");
+  const big = await open("#board"); await big.setViewportSize({ width: 1280, height: 720 }); await big.waitForSelector(".note"); await shot(big, "6-board");
   const ad = await open("#admin"); await ad.fill("#pw", "틀림"); await ad.press("#pw", "Enter");
   await ad.waitForFunction(() => document.getElementById("msg").textContent.includes("비밀번호"));
   await ad.fill("#pw", "pw1"); await ad.press("#pw", "Enter"); await ad.waitForSelector("#panel:visible");
-  assert.equal(await ad.locator("#rows tr").count(), 2);
+  assert.equal(await ad.locator("#rows tr").count(), 8);
   await ad.fill("#answer", "12000000"); await ad.press("#answer", "Enter");
   await ad.waitForSelector("#adminWin:visible"); await shot(ad, "4-admin");
-  for (const p of [a, ad]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "가로 넘침");
+  for (const p of [a, ad, bd, big]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "가로 넘침");
   assert.equal(await ad.textContent("#adminWin .winner"), "김하나");
   await a.waitForSelector("#result:visible", { timeout: 15000 }); // 새로고침 없이 결과로 바뀜
-  assert.equal(await a.textContent("#winners .winner"), "김하나"); await shot(a, "5-result");
+  assert.equal(await a.textContent("#winners .winner"), "김하나"); assert.equal(await a.textContent(".note.win b"), "김하나"); await shot(a, "5-result");
   await ad.click("#reset"); await ad.waitForFunction(() => document.getElementById("total").textContent === "0");
   assert.deepEqual(errors, []);
   await browser.close();

@@ -5,46 +5,69 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>금액 맞히기</title>
 <meta name="description" content="이름과 예상 금액을 적으면 끝. 정답에 가장 가까운 사람이 당첨됩니다.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏷️</text></svg>">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💌</text></svg>">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@700&display=swap">
 <style>
-  :root { --sign: #ffd21f; --ink: #17140a; --red: #d3180c; --sub: #5f5a48; --line: #dcd8ca; color-scheme: light; }
+  :root { --note: #fbd04f; --ink: #2b2416; --red: #a8140a; --sub: #5c4a12; --line: #d9ab2b; color-scheme: light; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px 16px;
-    background: var(--sign); color: var(--ink); font: 16px/1.5 system-ui, "Malgun Gothic", sans-serif; word-break: keep-all; }
-  /* 마트 가격표 */
-  main { width: 100%; max-width: 420px; background: #fff; border: 3px solid var(--ink); border-radius: 14px; padding: 0 22px 26px; }
+  html { background: #fff; }
+  body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px;
+    padding: 28px 16px 40px; overflow-x: clip; color: var(--ink); font: 700 20px/1.4 Gaegu, system-ui, "Malgun Gothic", sans-serif; word-break: keep-all;
+    /* 투명한 하늘색 + 색종이 */
+    background: rgb(135 206 250 / .35) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cg opacity='.75'%3E%3Crect x='40' y='60' width='9' height='22' fill='%23f59ab5' transform='rotate(18 44 71)'/%3E%3Crect x='300' y='40' width='14' height='14' fill='%2367b89a' transform='rotate(-12 307 47)'/%3E%3Cellipse cx='180' cy='130' rx='9' ry='6' fill='%23f58a4b' transform='rotate(30 180 130)'/%3E%3Crect x='370' y='190' width='8' height='24' fill='%23f7c83b' transform='rotate(-35 374 202)'/%3E%3Cellipse cx='70' cy='250' rx='8' ry='6' fill='%234fa9e0'/%3E%3Crect x='230' y='280' width='20' height='7' fill='%23b79be0' transform='rotate(-25 240 283)'/%3E%3Crect x='120' y='370' width='13' height='13' fill='%23f7c83b' transform='rotate(24 126 376)'/%3E%3Cellipse cx='340' cy='350' rx='9' ry='6' fill='%23f59ab5' transform='rotate(-30 340 350)'/%3E%3C/g%3E%3C/svg%3E"); }
+  main, .note { background: var(--note); border-radius: 18px; box-shadow: 0 3px 10px rgb(60 80 110 / .18); }
+  main { width: 100%; max-width: 420px; padding: 24px 22px 20px; }
   main.wide { max-width: 640px; }
-  main::before { content: ""; display: block; width: 20px; height: 20px; margin: 14px auto 10px;
-    border: 3px solid var(--ink); border-radius: 50%; background: var(--sign); }
-  h1, .big { font-family: "Black Han Sans", system-ui, sans-serif; font-weight: 400; line-height: 1.15; margin: 0; }
-  h1 { font-size: 34px; text-align: center; padding-bottom: 14px; border-bottom: 3px solid var(--ink); margin-bottom: 22px; }
-  label { display: block; font-weight: 700; font-size: 18px; margin-bottom: 8px; }
-  input { width: 100%; min-height: 60px; padding: 8px 14px; font: inherit; font-size: 24px; color: inherit; background: #fff;
-    border: 2px solid var(--ink); border-radius: 8px; }
+  h1, .big { line-height: 1.15; margin: 0; }
+  h1 { font-size: 34px; text-align: center; background: #fff; border-radius: 10px; padding: 12px; margin-bottom: 20px; }
+  label { display: block; font-size: 24px; margin-bottom: 8px; }
+  input { width: 100%; min-height: 60px; padding: 8px 14px; font: inherit; font-size: 28px; color: inherit; background: #fff;
+    border: 2px solid var(--ink); border-radius: 10px; }
   .won { position: relative; }
-  .won input { padding-right: 48px; text-align: right; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .won span { position: absolute; right: 16px; top: 50%; translate: 0 -50%; font-size: 20px; font-weight: 700; }
-  :focus-visible { outline: 4px solid #2a6df4; outline-offset: 2px; }
-  button { font: inherit; font-weight: 700; color: inherit; cursor: pointer; min-height: 44px; padding: 8px 14px;
-    background: #fff; border: 2px solid var(--ink); border-radius: 8px; }
+  .won input { padding-right: 48px; text-align: right; font-size: 34px; }
+  .won span { position: absolute; right: 16px; top: 50%; translate: 0 -50%; font-size: 24px; }
+  :focus-visible { outline: 4px solid #1d5fd1; outline-offset: 2px; }
+  button { font: inherit; color: inherit; cursor: pointer; min-height: 44px; padding: 6px 14px;
+    background: #fff; border: 2px solid var(--ink); border-radius: 10px; }
   button:disabled { opacity: .5; cursor: wait; }
-  .main { width: 100%; min-height: 58px; margin-top: 14px; font-size: 20px; background: var(--red); border-color: var(--red); color: #fff; }
+  .main { width: 100%; min-height: 58px; margin-top: 14px; font-size: 25px; background: var(--ink); color: #fff; }
   .link { border: 0; padding: 8px 0; text-decoration: underline; background: none; }
-  .msg { min-height: 24px; margin: 10px 0 0; color: var(--red); font-weight: 700; }
-  .hint { color: var(--sub); margin: 8px 0 0; min-height: 24px; }
-  .big { font-size: clamp(28px, 10.5vw, 50px); color: var(--red); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  p { margin: 10px 0; }
+  .msg { margin: 10px 0 0; color: var(--red); }
+  .msg:empty { display: none; }
+  .hint { color: var(--sub); margin: 8px 0 0; }
+  #read { min-height: 28px; }
+  .big { font-size: clamp(32px, 11vw, 52px); overflow-wrap: anywhere; }
   .center { text-align: center; }
-  .winner { font-size: clamp(34px, 11vw, 50px); color: var(--ink); }
-  .box { border-top: 2px dashed var(--ink); margin-top: 20px; padding-top: 16px; }
+  .winner { color: var(--red); }
+  .box { border-top: 2px dashed var(--ink); margin-top: 18px; padding-top: 12px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-variant-numeric: tabular-nums; }
-  th, td { white-space: nowrap; padding: 6px; border-bottom: 1px solid var(--line); text-align: right; }
-  th { font-size: 14px; color: var(--sub); }
-  th:nth-child(2), td:nth-child(2) { text-align: left; min-width: 6em; white-space: normal; overflow-wrap: anywhere; }
-  tr.win { background: var(--sign); font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font: 600 14px/1.4 system-ui, "Malgun Gothic", sans-serif; }
+  td button { padding: 4px 8px; }
+  th, td { white-space: nowrap; padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+  th { color: var(--sub); }
+  th:nth-child(2), td:nth-child(2) { text-align: left; min-width: 4em; white-space: normal; overflow-wrap: anywhere; }
+  tr.win { background: #fff; }
   .scroll { overflow-x: auto; }
+
+  /* 롤링페이퍼 쪽지 */
+  #board { list-style: none; margin: 0; padding: 0 6px; width: 100%; max-width: 1180px;
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 30px 22px; }
+  .note { position: relative; width: 210px; min-height: 180px; padding: 30px 14px 16px; text-align: center; rotate: -5deg; }
+  .note:nth-child(5n+2) { rotate: 4deg; translate: 0 10px; }
+  .note:nth-child(5n+3) { rotate: -2deg; translate: 0 -6px; }
+  .note:nth-child(5n+4) { rotate: 6deg; }
+  .note:nth-child(5n+5) { rotate: 2deg; translate: 0 8px; }
+  .note i { position: absolute; left: -6px; top: -14px; font: 38px/1 "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; rotate: -10deg; }
+  .note b { display: block; background: #fff; border-radius: 8px; padding: 8px; font-size: 25px; line-height: 1.2; overflow-wrap: anywhere; }
+  .note span { display: block; margin-top: 18px; font-size: 28px; line-height: 1.15; overflow-wrap: anywhere; }
+  .note.win { outline: 5px solid var(--red); }
+  @media (max-width: 480px) {
+    #board { gap: 26px 14px; }
+    .note { width: calc(50% - 7px); min-height: 150px; padding: 26px 10px 12px; }
+    .note b { font-size: 22px; } .note span { font-size: 22px; margin-top: 14px; }
+  }
 </style>
 </head>
 <body>
@@ -63,6 +86,7 @@
     <label for="amount"><span id="who"></span>님, 얼마일까요?</label>
     <div class="won"><input id="amount" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="0" required><span>원</span></div>
     <p class="hint" id="read" aria-live="polite"></p>
+    <p class="hint">적은 이름과 금액은 쪽지로 모두에게 보여요.</p>
     <button class="main">제출하기</button>
     <button type="button" class="link" id="back">이름 다시 적기</button>
   </form>
@@ -74,6 +98,8 @@
     <p class="hint">지금까지 <span id="count"></span>명 참여</p>
     <button id="edit">고치기</button>
   </section>
+
+  <p id="wait" class="center" hidden></p>
 
   <section id="result" class="center" hidden>
     <p>정답</p>
@@ -116,6 +142,7 @@
 
   <p class="msg" id="msg" role="alert"></p>
 </main>
+<ul id="board" aria-label="모두가 적은 금액" hidden></ul>
 
 <script>
 // 공개돼도 되는 publishable 키. 실제 보호는 supabase.sql(테이블 차단 + 함수 + 관리자 비밀번호)이 한다.
@@ -162,7 +189,7 @@ async function run(btn, work) {
 }
 
 function show(id) {
-  for (const s of ["loading", "nameForm", "amountForm", "done", "result", "admin"]) $(s).hidden = s !== id;
+  for (const s of ["loading", "nameForm", "amountForm", "done", "wait", "result", "admin"]) $(s).hidden = s !== id;
 }
 
 for (const id of ["amount", "answer"]) $(id).addEventListener("input", (e) => {
@@ -189,9 +216,31 @@ if (!token) {
   localStorage.setItem("guess-token", token);
 }
 let me = null;
+const boardOnly = location.hash === "#board";   // 큰 화면에 띄우는 쪽지 전용 주소
+
+const STICKERS = ["🎁", "💌", "😀", "🎈", "🥳", "⭐", "😎"];
+let drawn = "";
+function drawBoard(entries, visible) {
+  $("board").hidden = !visible;
+  const key = JSON.stringify(entries);
+  if (!visible || key === drawn) return;         // 바뀐 게 없으면 다시 그리지 않음
+  drawn = key;
+  $("board").replaceChildren(...entries.map((e, i) => {
+    const li = document.createElement("li"), icon = document.createElement("i"), name = document.createElement("b"), amount = document.createElement("span");
+    li.className = e.rank === 1 ? "note win" : "note";
+    icon.textContent = e.rank === 1 ? "🥇" : STICKERS[i % STICKERS.length];
+    icon.setAttribute("aria-hidden", "true");
+    name.textContent = e.name;
+    amount.textContent = won(e.amount);
+    li.append(icon, name, amount);
+    return li;
+  }));
+}
 
 function render(v) {
-  me = v.me;
+  me = boardOnly ? null : v.me;
+  // 적기 전인 사람에게는 쪽지를 보여 주지 않는다 (남의 금액을 보고 적지 않게)
+  drawBoard(v.entries ?? [], boardOnly || v.answer !== null || Boolean(me));
   if (v.answer !== null) {
     $("answerOut").textContent = won(v.answer);
     const w = v.winners ?? [];
@@ -205,6 +254,9 @@ function render(v) {
     $("doneAmount").textContent = won(me.amount);
     $("count").textContent = v.count;
     show("done");
+  } else if (boardOnly) {
+    $("wait").textContent = v.count ? `지금까지 ${v.count}명 참여` : "첫 쪽지를 기다리고 있어요";
+    show("wait");
   } else if ($("amountForm").hidden) {
     show("nameForm");
   }
@@ -232,6 +284,7 @@ $("edit").onclick = () => {
   $("amount").value = me.amount.toLocaleString("ko-KR");
   $("read").textContent = korean(me.amount);
   show("nameForm");
+  $("board").hidden = true;
   $("name").focus();
 };
 
@@ -288,8 +341,8 @@ if (location.hash === "#admin") {
 } else {
   const load = async () => render(await rpc("guess_view", { p_token: token }));
   run(null, load).then(() => { if (!$("loading").hidden) $("loading").textContent = "새로고침해 주세요."; });
-  // 제출하고 기다리는 화면은 10초마다 결과를 확인
-  setInterval(() => { if (!$("done").hidden && !document.hidden) load().catch(() => {}); }, 10000);
+  // 제출하고 기다리는 화면과 쪽지 전용 화면은 10초마다 새 쪽지·결과를 확인
+  setInterval(() => { if ((boardOnly || !$("done").hidden) && !document.hidden) load().catch(() => {}); }, 10000);
 }
 </script>
 </body>
