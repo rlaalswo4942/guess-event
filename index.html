@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>금액 맞히기</title>
+<meta name="description" content="이름과 예상 금액을 적으면 끝. 정답에 가장 가까운 사람이 당첨됩니다.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏷️</text></svg>">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap">
+<style>
+  :root { --sign: #ffd21f; --ink: #17140a; --red: #d3180c; --sub: #5f5a48; --line: #dcd8ca; color-scheme: light; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px 16px;
+    background: var(--sign); color: var(--ink); font: 16px/1.5 system-ui, "Malgun Gothic", sans-serif; word-break: keep-all; }
+  /* 마트 가격표 */
+  main { width: 100%; max-width: 420px; background: #fff; border: 3px solid var(--ink); border-radius: 14px; padding: 0 22px 26px; }
+  main.wide { max-width: 640px; }
+  main::before { content: ""; display: block; width: 20px; height: 20px; margin: 14px auto 10px;
+    border: 3px solid var(--ink); border-radius: 50%; background: var(--sign); }
+  h1, .big { font-family: "Black Han Sans", system-ui, sans-serif; font-weight: 400; line-height: 1.15; margin: 0; }
+  h1 { font-size: 34px; text-align: center; padding-bottom: 14px; border-bottom: 3px solid var(--ink); margin-bottom: 22px; }
+  label { display: block; font-weight: 700; font-size: 18px; margin-bottom: 8px; }
+  input { width: 100%; min-height: 60px; padding: 8px 14px; font: inherit; font-size: 24px; color: inherit; background: #fff;
+    border: 2px solid var(--ink); border-radius: 8px; }
+  .won { position: relative; }
+  .won input { padding-right: 48px; text-align: right; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .won span { position: absolute; right: 16px; top: 50%; translate: 0 -50%; font-size: 20px; font-weight: 700; }
+  :focus-visible { outline: 4px solid #2a6df4; outline-offset: 2px; }
+  button { font: inherit; font-weight: 700; color: inherit; cursor: pointer; min-height: 44px; padding: 8px 14px;
+    background: #fff; border: 2px solid var(--ink); border-radius: 8px; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .main { width: 100%; min-height: 58px; margin-top: 14px; font-size: 20px; background: var(--red); border-color: var(--red); color: #fff; }
+  .link { border: 0; padding: 8px 0; text-decoration: underline; background: none; }
+  .msg { min-height: 24px; margin: 10px 0 0; color: var(--red); font-weight: 700; }
+  .hint { color: var(--sub); margin: 8px 0 0; min-height: 24px; }
+  .big { font-size: clamp(28px, 10.5vw, 50px); color: var(--red); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .center { text-align: center; }
+  .winner { font-size: clamp(34px, 11vw, 50px); color: var(--ink); }
+  .box { border-top: 2px dashed var(--ink); margin-top: 20px; padding-top: 16px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-variant-numeric: tabular-nums; }
+  th, td { white-space: nowrap; padding: 6px; border-bottom: 1px solid var(--line); text-align: right; }
+  th { font-size: 14px; color: var(--sub); }
+  th:nth-child(2), td:nth-child(2) { text-align: left; min-width: 6em; white-space: normal; overflow-wrap: anywhere; }
+  tr.win { background: var(--sign); font-weight: 700; }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<main id="app">
+  <h1>금액 맞히기</h1>
+
+  <p id="loading" class="center">불러오는 중…</p>
+
+  <form id="nameForm" hidden>
+    <label for="name">이름을 적어 주세요</label>
+    <input id="name" maxlength="20" autocomplete="name" enterkeyhint="next" required>
+    <button class="main">다음</button>
+  </form>
+
+  <form id="amountForm" hidden>
+    <label for="amount"><span id="who"></span>님, 얼마일까요?</label>
+    <div class="won"><input id="amount" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="0" required><span>원</span></div>
+    <p class="hint" id="read" aria-live="polite"></p>
+    <button class="main">제출하기</button>
+    <button type="button" class="link" id="back">이름 다시 적기</button>
+  </form>
+
+  <section id="done" class="center" hidden>
+    <p><b id="doneName"></b>님의 예상 금액</p>
+    <p class="big" id="doneAmount"></p>
+    <p>제출됐어요. 정답이 발표되면 이 화면에 결과가 나옵니다.</p>
+    <p class="hint">지금까지 <span id="count"></span>명 참여</p>
+    <button id="edit">고치기</button>
+  </section>
+
+  <section id="result" class="center" hidden>
+    <p>정답</p>
+    <p class="big" id="answerOut"></p>
+    <div class="box">
+      <p id="winLabel"></p>
+      <div id="winners"></div>
+    </div>
+    <p class="box" id="mine" hidden></p>
+  </section>
+
+  <section id="admin" hidden>
+    <form id="pwForm">
+      <label for="pw">관리자 비밀번호</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      <button class="main">들어가기</button>
+    </form>
+    <div id="panel" hidden>
+      <form id="answerForm">
+        <label for="answer">정답 금액</label>
+        <div class="won"><input id="answer" inputmode="numeric" autocomplete="off" placeholder="0" required><span>원</span></div>
+        <p class="hint">정답을 올리면 접수가 마감되고 모두의 화면에 당첨자가 나옵니다.</p>
+        <button class="main">정답 올리고 당첨자 뽑기</button>
+      </form>
+      <div class="box center" id="adminWin" hidden></div>
+      <div class="box">
+        <b>참가자 <span id="total"></span>명</b>
+        <div class="scroll"><table>
+          <thead><tr><th>순위</th><th>이름</th><th>금액</th><th>차이</th><th><span aria-hidden="true"></span></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table></div>
+        <div class="row">
+          <button id="refresh">새로고침</button>
+          <button id="reopen">정답 취소하고 다시 접수</button>
+          <button id="reset">전체 초기화</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p class="msg" id="msg" role="alert"></p>
+</main>
+
+<script>
+// 공개돼도 되는 publishable 키. 실제 보호는 supabase.sql(테이블 차단 + 함수 + 관리자 비밀번호)이 한다.
+const URL_ = "https://cdcgdoknnoxnokxgpgvs.supabase.co";
+const KEY = "sb_publishable_5P3VO2c2ZUpZeG-RIWN38A_XjcmJviL";
+const ERR = {
+  closed: "이미 마감됐어요.",
+  dup_name: "이미 등록된 이름이에요. 동명이인이면 뒤에 숫자나 학번을 붙여 주세요.",
+  bad_name: "이름은 1~20자로 적어 주세요.",
+  bad_amount: "금액은 0원부터 1조 원까지 적을 수 있어요.",
+  bad_password: "비밀번호가 맞지 않아요.",
+};
+const MAX = 1e12;
+const $ = (id) => document.getElementById(id);
+const won = (n) => Number(n).toLocaleString("ko-KR") + "원";
+const num = (el) => Number(el.value.replace(/\D/g, ""));
+
+// 12345678 → "1234만 5678원" (0을 잘못 붙인 실수를 눈으로 잡게)
+function korean(n) {
+  if (!n) return "";
+  return ["조", "억", "만", ""].map((u, i) => {
+    const part = Math.floor(n / 10 ** (12 - i * 4)) % 10000;
+    return part ? part + u : "";
+  }).filter(Boolean).join(" ") + "원";
+}
+
+async function rpc(fn, args = {}) {
+  let res;
+  try {
+    res = await fetch(`${URL_}/rest/v1/rpc/${fn}`, {
+      method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify(args),
+    });
+  } catch { throw new Error("서버에 연결하지 못했어요. 잠시 후 다시 해 주세요."); }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(ERR[data?.message] ?? "서버에 문제가 생겼어요. 잠시 후 다시 해 주세요.");
+  return data;
+}
+
+// 버튼 잠금 + 오류 표시를 한곳에서
+async function run(btn, work) {
+  $("msg").textContent = "";
+  if (btn) btn.disabled = true;
+  try { await work(); } catch (e) { $("msg").textContent = e.message; } finally { if (btn) btn.disabled = false; }
+}
+
+function show(id) {
+  for (const s of ["loading", "nameForm", "amountForm", "done", "result", "admin"]) $(s).hidden = s !== id;
+}
+
+for (const id of ["amount", "answer"]) $(id).addEventListener("input", (e) => {
+  const digits = e.target.value.replace(/\D/g, "").slice(0, 13);
+  e.target.value = digits && Number(digits).toLocaleString("ko-KR");
+  if (id === "amount") $("read").textContent = korean(Number(digits));
+});
+
+function winnerNodes(winners) {
+  return winners.map((w) => {
+    const d = document.createElement("div"), b = document.createElement("p"), s = document.createElement("p");
+    b.className = "big winner"; b.textContent = w.name;
+    s.textContent = `${won(w.amount)} (${w.diff ? won(w.diff) + " 차이" : "정확히 맞힘"})`;
+    d.append(b, s);
+    return d;
+  });
+}
+const winText = (n) => n > 1 ? `공동 당첨 ${n}명` : n ? "당첨자" : "참가자가 없어요";
+
+/* ---------- 참가자 ---------- */
+let token = localStorage.getItem("guess-token");
+if (!token) {
+  token = crypto.randomUUID();
+  localStorage.setItem("guess-token", token);
+}
+let me = null;
+
+function render(v) {
+  me = v.me;
+  if (v.answer !== null) {
+    $("answerOut").textContent = won(v.answer);
+    const w = v.winners ?? [];
+    $("winLabel").textContent = winText(w.length);
+    $("winners").replaceChildren(...winnerNodes(w));
+    $("mine").hidden = !me;
+    if (me) $("mine").textContent = `${me.name}님은 ${won(me.amount)}, ${v.count}명 중 ${me.rank}위예요.`;
+    show("result");
+  } else if (me) {
+    $("doneName").textContent = me.name;
+    $("doneAmount").textContent = won(me.amount);
+    $("count").textContent = v.count;
+    show("done");
+  } else if ($("amountForm").hidden) {
+    show("nameForm");
+  }
+}
+
+$("nameForm").onsubmit = (e) => {
+  e.preventDefault();
+  $("msg").textContent = "";
+  const name = $("name").value.trim();
+  if (!name) { $("msg").textContent = ERR.bad_name; return; }
+  $("who").textContent = name;
+  show("amountForm");
+  $("amount").focus();
+};
+$("back").onclick = () => { $("msg").textContent = ""; show("nameForm"); $("name").focus(); };
+$("amountForm").onsubmit = (e) => {
+  e.preventDefault();
+  run(e.submitter, async () => {
+    if (num($("amount")) > MAX) throw new Error(ERR.bad_amount);
+    render(await rpc("guess_submit", { p_token: token, p_name: $("name").value, p_amount: num($("amount")) }));
+  });
+};
+$("edit").onclick = () => {
+  $("name").value = me.name;
+  $("amount").value = me.amount.toLocaleString("ko-KR");
+  $("read").textContent = korean(me.amount);
+  show("nameForm");
+  $("name").focus();
+};
+
+/* ---------- 관리자 (주소 끝에 #admin) ---------- */
+let pw = "";
+function renderAdmin(v) {
+  $("pwForm").hidden = true;
+  $("panel").hidden = false;
+  $("total").textContent = v.entries.length;
+  $("reopen").hidden = v.answer === null;
+  $("adminWin").hidden = v.answer === null;
+  if (v.answer !== null) {
+    $("answer").value = v.answer.toLocaleString("ko-KR");
+    const w = v.entries.filter((e) => e.rank === 1);
+    const p = document.createElement("p");
+    p.textContent = winText(w.length);
+    $("adminWin").replaceChildren(p, ...winnerNodes(w));
+  }
+  $("rows").replaceChildren(...v.entries.map((e) => {
+    const tr = document.createElement("tr");
+    if (e.rank === 1) tr.className = "win";
+    for (const t of [e.rank ?? "-", e.name, won(e.amount), e.diff === null ? "-" : won(e.diff)]) tr.insertCell().textContent = t;
+    const del = document.createElement("button");
+    del.textContent = "삭제";
+    del.setAttribute("aria-label", `${e.name} 삭제`);
+    del.onclick = () => confirm(`${e.name}님의 기록을 지울까요?`) &&
+      run(del, async () => renderAdmin(await rpc("guess_delete", { p_pw: pw, p_name: e.name })));
+    tr.insertCell().append(del);
+    return tr;
+  }));
+}
+$("pwForm").onsubmit = (e) => {
+  e.preventDefault();
+  run(e.submitter, async () => { pw = $("pw").value; renderAdmin(await rpc("guess_admin", { p_pw: pw })); });
+};
+$("answerForm").onsubmit = (e) => {
+  e.preventDefault();
+  const a = num($("answer"));
+  if (a > MAX) { $("msg").textContent = ERR.bad_amount; return; }
+  if (confirm(`정답을 ${won(a)}으로 올릴까요? 모두에게 바로 공개됩니다.`))
+    run(e.submitter, async () => renderAdmin(await rpc("guess_answer", { p_pw: pw, p_answer: a })));
+};
+$("refresh").onclick = (e) => run(e.target, async () => renderAdmin(await rpc("guess_admin", { p_pw: pw })));
+$("reopen").onclick = (e) => confirm("정답을 취소하고 접수를 다시 열까요?") &&
+  run(e.target, async () => renderAdmin(await rpc("guess_answer", { p_pw: pw, p_answer: null })));
+$("reset").onclick = (e) => confirm("참가자 기록과 정답을 모두 지울까요? 되돌릴 수 없습니다.") &&
+  run(e.target, async () => { renderAdmin(await rpc("guess_delete", { p_pw: pw, p_name: null })); $("answer").value = ""; });
+
+/* ---------- 시작 ---------- */
+window.onhashchange = () => location.reload();
+if (location.hash === "#admin") {
+  $("app").classList.add("wide");
+  show("admin");
+} else {
+  const load = async () => render(await rpc("guess_view", { p_token: token }));
+  run(null, load).then(() => { if (!$("loading").hidden) $("loading").textContent = "새로고침해 주세요."; });
+  // 제출하고 기다리는 화면은 10초마다 결과를 확인
+  setInterval(() => { if (!$("done").hidden && !document.hidden) load().catch(() => {}); }, 10000);
+}
+</script>
+</body>
+</html>

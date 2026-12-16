@@ -1,0 +1,95 @@
+// 실제 supabase.sql을 로컬 Postgres(PGlite)에 올리고 브라우저로 끝까지 눌러 본다.
+// 실행: npm i --no-save @electric-sql/pglite playwright && node test.cjs
+const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
+const { randomUUID } = require("node:crypto");
+const { PGlite } = require("@electric-sql/pglite");
+const { chromium } = require("playwright");
+
+(async () => {
+  const db = new PGlite();
+  await db.exec("create role anon; create role authenticated;");
+  const sql = fs.readFileSync(path.join(__dirname, "supabase.sql"), "utf8").replace("values (1, encode(sha256(convert_to('__ADMIN_PW__'", "values (1, encode(sha256(convert_to('pw1'");
+  await db.exec(sql);
+  await db.exec(sql); // 재실행 안전
+  await db.exec("set role anon");
+  const call = async (fn, args) => {
+    const k = Object.keys(args);
+    const r = await db.query(`select public.${fn}(${k.map((n, i) => `${n} => $${i + 1}`).join(", ")}) as v`, Object.values(args));
+    return r.rows[0].v;
+  };
+  const submit = (p_name, p_amount, p_token = randomUUID()) => call("guess_submit", { p_token, p_name, p_amount });
+
+  // 권한
+  await assert.rejects(db.query("select * from public.guess_entries"), /permission denied/);
+  await assert.rejects(db.query("select * from public.guess_state"), /permission denied/);
+  await assert.rejects(db.query("select * from public.guess_ranked()"), /permission denied/);
+  await assert.rejects(call("guess_admin", { p_pw: "x" }), /bad_password/);
+  await assert.rejects(call("guess_answer", { p_pw: null, p_answer: 1 }), /bad_password/);
+  // 입력 검증
+  await assert.rejects(submit("  ", 1), /bad_name/);
+  await assert.rejects(submit("가", -1), /bad_amount/);
+  await assert.rejects(submit("가", null), /bad_amount/);
+  // 제출·수정·이름 중복·발표 전 비공개
+  const t = randomUUID();
+  await submit("가", 900, t);
+  let v = await submit("가", 1000, t);
+  assert.deepEqual([v.count, v.me.amount, v.me.rank, v.winners, v.answer], [1, 1000, null, null, null]);
+  await assert.rejects(submit(" 가 ", 5), /dup_name/);
+  // 위아래 같은 차이 = 공동 당첨, 마감 뒤 제출 차단
+  await submit("나", 1200); await submit("다", 5000);
+  v = await call("guess_answer", { p_pw: "pw1", p_answer: 1100 });
+  assert.deepEqual(v.entries.map((e) => [e.name, e.diff, e.rank]), [["가", 100, 1], ["나", 100, 1], ["다", 3900, 3]]);
+  await assert.rejects(submit("라", 1100), /closed/);
+  v = await call("guess_delete", { p_pw: "pw1", p_name: null });
+  assert.deepEqual([v.entries, v.answer], [[], null]);
+
+  // 브라우저
+  const browser = await chromium.launch();
+  const errors = [];
+  const open = async (hash = "") => {
+    const page = await (await browser.newContext({ viewport: { width: 375, height: 740 } })).newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("dialog", (d) => d.accept());
+    await page.route("**/rest/v1/rpc/*", async (r) => {
+      try {
+        r.fulfill({ json: await call(r.request().url().split("/").pop(), r.request().postDataJSON()) });
+      } catch (e) { r.fulfill({ status: 400, json: { message: e.message } }); }
+    });
+    await page.route("http://site.test/", (r) => r.fulfill({ path: path.join(__dirname, "index.html") }));
+    await page.addInitScript(() => { crypto.randomUUID ??= () => "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)); });
+    await page.goto("http://site.test/" + hash);
+    return page;
+  };
+  const shot = (p, n) => process.env.SHOTS && p.screenshot({ path: path.join(process.env.SHOTS, n + ".png"), fullPage: true });
+  const enter = async (p, name, amount) => {
+    await p.fill("#name", name); await p.press("#name", "Enter");
+    await p.locator("#amount").pressSequentially(amount); await p.press("#amount", "Enter");
+  };
+  const a = await open(); await a.waitForSelector("#nameForm:visible"); await shot(a, "1-name");
+  await a.fill("#name", "김하나"); await a.press("#name", "Enter");
+  await a.locator("#amount").pressSequentially("12345678");
+  assert.equal(await a.inputValue("#amount"), "12,345,678");
+  assert.equal(await a.textContent("#read"), "1234만 5678원"); await shot(a, "2-amount");
+  await a.press("#amount", "Enter"); await a.waitForSelector("#done:visible"); await shot(a, "3-done");
+  await a.reload(); await a.waitForSelector("#done:visible"); // 새로고침해도 기억
+  const b = await open(); await enter(b, "김하나", "5"); // 이름 중복
+  await b.waitForFunction(() => document.getElementById("msg").textContent.includes("이미 등록된"));
+  await b.click("#back");
+  await b.fill("#name", "<b>이둘</b>"); await b.press("#name", "Enter");
+  await b.fill("#amount", "10000000"); await b.press("#amount", "Enter"); await b.waitForSelector("#done:visible");
+  const ad = await open("#admin"); await ad.fill("#pw", "틀림"); await ad.press("#pw", "Enter");
+  await ad.waitForFunction(() => document.getElementById("msg").textContent.includes("비밀번호"));
+  await ad.fill("#pw", "pw1"); await ad.press("#pw", "Enter"); await ad.waitForSelector("#panel:visible");
+  assert.equal(await ad.locator("#rows tr").count(), 2);
+  await ad.fill("#answer", "12000000"); await ad.press("#answer", "Enter");
+  await ad.waitForSelector("#adminWin:visible"); await shot(ad, "4-admin");
+  for (const p of [a, ad]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "가로 넘침");
+  assert.equal(await ad.textContent("#adminWin .winner"), "김하나");
+  await a.waitForSelector("#result:visible", { timeout: 15000 }); // 새로고침 없이 결과로 바뀜
+  assert.equal(await a.textContent("#winners .winner"), "김하나"); await shot(a, "5-result");
+  await ad.click("#reset"); await ad.waitForFunction(() => document.getElementById("total").textContent === "0");
+  assert.deepEqual(errors, []);
+  await browser.close();
+  console.log("모두 통과");
+  process.exit(0);
+})().catch((e) => { console.error(e); process.exit(1); });
