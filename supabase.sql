@@ -9,11 +9,18 @@ create table if not exists public.guess_state (
 -- 발표 시각. 이 시각 전에는 정답이 저장돼 있어도 어디에도 나가지 않는다. 관리자 화면에서 바꾼다.
 alter table public.guess_state add column if not exists reveal_at timestamptz not null default '2026-12-18 12:00+09';
 create table if not exists public.guess_entries (
-  token uuid primary key,          -- 참가자 휴대폰마다 하나 → 한 기기 1회 참여
+  token uuid primary key,          -- 기록마다 하나. 같은 이름으로 들어오면 어느 기기든 이 값을 받아 쓴다
   name text not null unique,
   amount bigint not null,
   at timestamptz not null default now()
 );
+
+-- 이름별 고유번호. 이미 있던 기록에는 적은 순서대로 번호만 붙인다.
+alter table public.guess_entries add column if not exists no int unique;
+update public.guess_entries e set no = o.n
+  from (select token, row_number() over (order by at) + coalesce((select max(no) from public.guess_entries), 0) as n
+        from public.guess_entries where no is null) o
+  where e.token = o.token;
 
 -- 테이블은 직접 못 읽고 못 쓴다. 아래 함수로만 접근.
 alter table public.guess_state enable row level security;
@@ -42,13 +49,22 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'answer', public.guess_revealed(),
     'reveal_at', s.reveal_at,
     'count', (select count(*) from public.guess_entries),
-    'entries', coalesce((select jsonb_agg(jsonb_build_object('name', r.name, 'amount', r.amount, 'rank', r.rank) order by r.rank, r.at)
-                         from public.guess_ranked() r), '[]'::jsonb),
-    'me', (select jsonb_build_object('name', r.name, 'amount', r.amount, 'diff', r.diff, 'rank', r.rank)
-           from public.guess_ranked() r where r.token = p_token),
+    'entries', coalesce((select jsonb_agg(jsonb_build_object('no', e.no, 'name', r.name, 'amount', r.amount, 'rank', r.rank) order by r.rank, r.at)
+                         from public.guess_ranked() r join public.guess_entries e using (token)), '[]'::jsonb),
+    'me', (select jsonb_build_object('no', e.no, 'name', r.name, 'amount', r.amount, 'diff', r.diff, 'rank', r.rank)
+           from public.guess_ranked() r join public.guess_entries e using (token) where e.token = p_token),
     'winners', (select jsonb_agg(jsonb_build_object('name', r.name, 'amount', r.amount, 'diff', r.diff) order by r.at)
                 from public.guess_ranked() r where r.rank = 1))
   from public.guess_state s
+$$;
+
+-- 이름으로 들어가기: 이미 적은 이름이면 그 기록의 token, 처음이면 null. 띄어쓰기·대소문자는 무시한다.
+-- ponytail: 이름만 알면 남의 기록도 고칠 수 있다. 장난이 생기면 개인 비밀번호(PIN)를 추가할 것.
+create or replace function public.guess_login(p_name text)
+returns uuid language sql stable security definer set search_path = '' as $$
+  select token from public.guess_entries
+  where lower(regexp_replace(name, '\s', '', 'g')) = lower(regexp_replace(p_name, '\s', '', 'g'))
+  order by at limit 1
 $$;
 
 create or replace function public.guess_submit(p_token uuid, p_name text, p_amount bigint)
@@ -61,10 +77,13 @@ begin
   if char_length(v_name) not between 1 and 20 then raise exception 'bad_name'; end if;
   if p_amount is null or p_amount not between 0 and 1000000000000 then raise exception 'bad_amount'; end if;
   select case when now() >= reveal_at then answer end into v_answer
-    from public.guess_state for share;                             -- 정답 발표와 동시에 들어온 제출 차단
+    from public.guess_state for update;                            -- 한 명씩 처리: 발표와 동시에 들어온 제출 차단, 번호 중복 방지
   if v_answer is not null then raise exception 'closed'; end if;
-  insert into public.guess_entries (token, name, amount) values (p_token, v_name, p_amount)
-    on conflict (token) do update set name = excluded.name, amount = excluded.amount, at = now();
+  update public.guess_entries set name = v_name, amount = p_amount, at = now() where token = p_token;
+  if not found then
+    insert into public.guess_entries (token, name, amount, no)
+    values (p_token, v_name, p_amount, (select coalesce(max(no), 0) + 1 from public.guess_entries));
+  end if;
   return public.guess_view(p_token);
 exception when unique_violation then raise exception 'dup_name';
 end $$;
@@ -88,8 +107,8 @@ begin
     'reveal_at', s.reveal_at,
     'revealed', public.guess_revealed() is not null,
     'entries', coalesce((select jsonb_agg(jsonb_build_object(
-        'name', r.name, 'amount', r.amount, 'at', r.at, 'diff', r.diff, 'rank', r.rank) order by r.rank, r.at)
-      from public.guess_ranked() r), '[]'::jsonb))
+        'no', e.no, 'name', r.name, 'amount', r.amount, 'at', r.at, 'diff', r.diff, 'rank', r.rank) order by r.rank, r.at)
+      from public.guess_ranked() r join public.guess_entries e using (token)), '[]'::jsonb))
     from public.guess_state s);
 end $$;
 
@@ -125,7 +144,7 @@ begin
 end $$;
 
 revoke execute on function public.guess_ranked(), public.guess_revealed(), public.guess_check(text) from public, anon, authenticated;
-grant execute on function public.guess_view(uuid), public.guess_submit(uuid, text, bigint),
+grant execute on function public.guess_view(uuid), public.guess_login(text), public.guess_submit(uuid, text, bigint),
   public.guess_admin(text), public.guess_answer(text, bigint),
   public.guess_schedule(text, bigint, timestamptz), public.guess_delete(text, text) to anon;
 

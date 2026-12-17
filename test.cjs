@@ -34,8 +34,12 @@ const { chromium } = require("playwright");
   await submit("가", 900, t);
   let v = await submit("가", 1000, t);
   assert.deepEqual([v.count, v.me.amount, v.me.rank, v.winners, v.answer], [1, 1000, null, null, null]);
-  assert.deepEqual(v.entries, [{ name: "가", amount: 1000, rank: null }]); // token은 안 나간다
+  assert.deepEqual(v.entries, [{ no: 1, name: "가", amount: 1000, rank: null }]); // token은 안 나간다
   await assert.rejects(submit(" 가 ", 5), /dup_name/);
+  // 이름으로 들어가기: 같은 기록·같은 번호
+  assert.equal(await call("guess_login", { p_name: " 가 " }), t);
+  assert.equal(await call("guess_login", { p_name: "없는이름" }), null);
+  assert.equal(await call("guess_login", { p_name: null }), null);
   // 예약: 발표 시각 전에는 정답·순위가 새지 않고 접수도 계속된다
   const hour = 3600e3, time = (ms) => new Date(Date.now() + ms).toISOString();
   await assert.rejects(call("guess_schedule", { p_pw: "x", p_answer: 1, p_at: time(0) }), /bad_password/);
@@ -81,10 +85,6 @@ const { chromium } = require("playwright");
     return page;
   };
   const shot = (p, n) => process.env.SHOTS && p.screenshot({ path: path.join(process.env.SHOTS, n + ".png"), fullPage: true });
-  const enter = async (p, name, amount) => {
-    await p.fill("#name", name); await p.press("#name", "Enter");
-    await p.locator("#amount").pressSequentially(amount); await p.press("#amount", "Enter");
-  };
   const a = await open(); await a.waitForSelector("#nameForm:visible"); assert.ok(await a.isHidden("#board")); await shot(a, "1-name");
   await a.fill("#name", "김하나"); await a.press("#name", "Enter");
   await a.locator("#amount").pressSequentially("12345678");
@@ -92,9 +92,14 @@ const { chromium } = require("playwright");
   assert.equal(await a.textContent("#read"), "1234만 5678원"); await shot(a, "2-amount");
   await a.press("#amount", "Enter"); await a.waitForSelector("#done:visible"); await shot(a, "3-done");
   await a.reload(); await a.waitForSelector("#done:visible"); // 새로고침해도 기억
-  const b = await open(); await enter(b, "김하나", "5"); // 이름 중복
-  await b.waitForFunction(() => document.getElementById("msg").textContent.includes("이미 등록된"));
-  await b.click("#back");
+  const b = await open(); await b.fill("#name", "김 하나"); await b.press("#name", "Enter"); // 다른 기기, 같은 이름 → 같은 기록
+  await b.waitForSelector("#done:visible");
+  assert.deepEqual([await b.textContent("#doneNo"), await b.textContent("#doneName"), await b.textContent("#doneAmount")], ["1번", "김하나", "12,345,678원"]);
+  await b.click("#edit"); await b.fill("#amount", "12000001"); await b.press("#amount", "Enter"); await b.waitForSelector("#done:visible");
+  await a.reload(); await a.waitForSelector("#done:visible"); assert.equal(await a.textContent("#doneAmount"), "12,000,001원"); // 고친 것도 공유
+  await a.click("#edit"); await a.fill("#amount", "12345678"); await a.press("#amount", "Enter"); await a.waitForSelector("#done:visible");
+  await b.click("#other"); // 다른 이름으로 들어가도 김하나의 기록은 그대로여야 한다
+ 
   await b.fill("#name", "<b>이둘</b>"); await b.press("#name", "Enter");
   await b.fill("#amount", "10000000"); await b.press("#amount", "Enter"); await b.waitForSelector("#done:visible");
   for (const [n, m] of [["박서준", 9900000], ["이하늘", 15000000], ["최유나", 8880000], ["정민", 1000000000000], ["가나다라마바사아자차카타파하가나다라마바", 11000000], ["오세아", 12100]]) await submit(n, m);

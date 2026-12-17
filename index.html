@@ -45,6 +45,7 @@
   .winner { color: var(--red); }
   .box { border-top: 2px dashed var(--ink); margin-top: 18px; padding-top: 12px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .mid { justify-content: center; }
   table { width: 100%; border-collapse: collapse; margin-top: 12px; font: 600 14px/1.4 system-ui, "Malgun Gothic", sans-serif; }
   td button { padding: 4px 8px; }
   th, td { white-space: nowrap; padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
@@ -64,6 +65,7 @@
   .note i { position: absolute; left: -6px; top: -14px; font: 38px/1 "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; rotate: -10deg; }
   .note b { display: block; background: #fff; border-radius: 8px; padding: 8px; font-size: 25px; line-height: 1.2; overflow-wrap: anywhere; }
   .note span { display: block; margin-top: 18px; font-size: 28px; line-height: 1.15; overflow-wrap: anywhere; }
+  .note small { position: absolute; right: 14px; top: 5px; font-size: 18px; color: var(--sub); }
   .note.win { outline: 5px solid var(--red); }
   @media (max-width: 480px) {
     #board { gap: 26px 14px; }
@@ -94,11 +96,14 @@
   </form>
 
   <section id="done" class="center" hidden>
-    <p><b id="doneName"></b>님의 예상 금액</p>
+    <p><span id="doneNo"></span> <b id="doneName"></b>님의 예상 금액</p>
     <p class="big" id="doneAmount"></p>
     <p>제출됐어요. <span id="when">정답이 발표되면</span> 이 화면에 결과가 나옵니다.</p>
     <p class="hint">지금까지 <span id="count"></span>명 참여</p>
-    <button id="edit">고치기</button>
+    <div class="row mid">
+      <button id="edit">금액 고치기</button>
+      <button id="other">다른 이름으로 들어가기</button>
+    </div>
   </section>
 
   <p id="wait" class="center" hidden></p>
@@ -154,7 +159,7 @@ const URL_ = "https://cdcgdoknnoxnokxgpgvs.supabase.co";
 const KEY = "sb_publishable_5P3VO2c2ZUpZeG-RIWN38A_XjcmJviL";
 const ERR = {
   closed: "이미 마감됐어요.",
-  dup_name: "이미 등록된 이름이에요. 동명이인이면 뒤에 숫자나 학번을 붙여 주세요.",
+  dup_name: "이미 등록된 이름이에요. '이름 다시 적기'를 누르고 같은 이름으로 들어가 주세요.",
   bad_name: "이름은 1~20자로 적어 주세요.",
   bad_amount: "금액은 0원부터 1조 원까지 적을 수 있어요.",
   bad_time: "발표 시각을 골라 주세요.",
@@ -221,10 +226,8 @@ const winText = (n) => n > 1 ? `공동 당첨 ${n}명` : n ? "당첨자" : "참�
 
 /* ---------- 참가자 ---------- */
 let token = localStorage.getItem("guess-token");
-if (!token) {
-  token = crypto.randomUUID();
-  localStorage.setItem("guess-token", token);
-}
+function setToken(t) { token = t; localStorage.setItem("guess-token", t); }
+if (!token) setToken(crypto.randomUUID());
 let me = null;
 const boardOnly = location.hash === "#board";   // 큰 화면에 띄우는 쪽지 전용 주소
 
@@ -236,13 +239,14 @@ function drawBoard(entries, visible) {
   if (!visible || key === drawn) return;         // 바뀐 게 없으면 다시 그리지 않음
   drawn = key;
   $("board").replaceChildren(...entries.map((e, i) => {
-    const li = document.createElement("li"), icon = document.createElement("i"), name = document.createElement("b"), amount = document.createElement("span");
+    const li = document.createElement("li"), icon = document.createElement("i"), name = document.createElement("b"), amount = document.createElement("span"), no = document.createElement("small");
     li.className = e.rank === 1 ? "note win" : "note";
     icon.textContent = e.rank === 1 ? "🥇" : STICKERS[i % STICKERS.length];
     icon.setAttribute("aria-hidden", "true");
     name.textContent = e.name;
     amount.textContent = won(e.amount);
-    li.append(icon, name, amount);
+    no.textContent = e.no ? `${e.no}번` : "";
+    li.append(icon, no, name, amount);
     return li;
   }));
 }
@@ -260,6 +264,7 @@ function render(v) {
     if (me) $("mine").textContent = `${me.name}님은 ${won(me.amount)}, ${v.count}명 중 ${me.rank}위예요.`;
     show("result");
   } else if (me) {
+    $("doneNo").textContent = me.no ? `${me.no}번` : "";
     $("doneName").textContent = me.name;
     $("doneAmount").textContent = won(me.amount);
     $("count").textContent = v.count;
@@ -276,12 +281,19 @@ function render(v) {
 
 $("nameForm").onsubmit = (e) => {
   e.preventDefault();
-  $("msg").textContent = "";
-  const name = $("name").value.trim();
-  if (!name) { $("msg").textContent = ERR.bad_name; return; }
-  $("who").textContent = name;
-  show("amountForm");
-  $("amount").focus();
+  run(e.submitter, async () => {
+    const name = $("name").value.trim();
+    if (!name) throw new Error(ERR.bad_name);
+    // 이름이 곧 본인 확인: 이미 적은 이름이면 어느 기기든 그 기록을 불러온다.
+    // 조회가 안 되면 처음 온 사람으로 진행한다 (이미 있는 이름이면 제출 때 서버가 막아 준다).
+    const found = await rpc("guess_login", { p_name: name }).catch(() => null);
+    setToken(found ?? crypto.randomUUID());
+    if (found) return render(await rpc("guess_view", { p_token: token }));
+    $("who").textContent = name;
+    $("amount").value = $("read").textContent = "";
+    show("amountForm");
+    $("amount").focus();
+  });
 };
 $("back").onclick = () => { $("msg").textContent = ""; show("nameForm"); $("name").focus(); };
 $("amountForm").onsubmit = (e) => {
@@ -295,6 +307,13 @@ $("edit").onclick = () => {
   $("name").value = me.name;
   $("amount").value = me.amount.toLocaleString("ko-KR");
   $("read").textContent = korean(me.amount);
+  $("who").textContent = me.name;
+  show("amountForm");
+  $("board").hidden = true;
+  $("amount").focus();
+};
+$("other").onclick = () => {
+  $("name").value = "";
   show("nameForm");
   $("board").hidden = true;
   $("name").focus();
@@ -323,7 +342,7 @@ function renderAdmin(v) {
   $("rows").replaceChildren(...v.entries.map((e) => {
     const tr = document.createElement("tr");
     if (e.rank === 1) tr.className = "win";
-    for (const t of [e.rank ?? "-", e.name, won(e.amount), e.diff === null ? "-" : won(e.diff)]) tr.insertCell().textContent = t;
+    for (const t of [e.rank ?? "-", e.no ? `${e.no}번 ${e.name}` : e.name, won(e.amount), e.diff === null ? "-" : won(e.diff)]) tr.insertCell().textContent = t;
     const del = document.createElement("button");
     del.textContent = "삭제";
     del.setAttribute("aria-label", `${e.name} 삭제`);
